@@ -2,7 +2,7 @@
 
 The 2001 Chinese PC port of Breath of Fire III ships its data in `DAT/`, 742 files, each with the same name as a PlayStation `.EMI`. A `.DAT` is **the EMI with its table of contents inlined into per-section headers**, its audio decoded to WAV, its music removed and its MIPS code sections dropped. 2,120 of its 2,680 paired sections are byte-identical to the Japanese disc; the port was built from the Japanese release, and that holds chunk for chunk.
 
-Nothing is encrypted or compressed at the container level.
+Nothing is encrypted or compressed at the container level. For the PlayStation side of each kind, see the [Breath of Fire III wiki](https://raulcorreia7.github.io/bof3-wiki/): its [EMI container](https://raulcorreia7.github.io/bof3-wiki/formats/emi/) page and the pages linked from [[EMI Files]]. The rules a mod must keep are on [[Modding the PC Port]].
 
 ## Chunk format
 
@@ -25,7 +25,7 @@ The payload is copied to one data **arena** in the executable's memory at `0x803
 
 ### Kind 1: image
 
-The payload is identical to the EMI's type-3 section, 32 x 32-halfword tiles, and the tag is the EMI's packed VRAM word verbatim in 593 of 593 cases. The port kept the PlayStation GPU model down to the file format: it maintains a 1 MB VRAM shadow and composes textures out of it.
+The payload is identical to the EMI's type-3 section, 32 x 32-halfword tiles, and the tag is the EMI's packed VRAM word verbatim in 593 of 593 cases. In that word, byte 3 is the x in 32-halfword units, byte 2 the y in 32-row units, and byte 1 the rectangle's width in tiles. The port kept the PlayStation GPU model down to the file format: it maintains a 1 MB VRAM shadow and composes textures out of it.
 
 ### Kind 2: sound bank
 
@@ -49,19 +49,19 @@ One chunk, in `FIRST.DAT`: the port's Chinese font, 2,451 glyphs of 24 x 24 pixe
 
 ## What the port did to the EMI
 
-| EMI section | in the `.DAT` |
+| EMI section (PlayStation page) | in the `.DAT` |
 |---|---|
-| type 6 / 8 / 7 group | one kind-2 bank, exact in 742 of 742 files |
-| type 6 / 10 / 7 group (music) | **dropped**: 38 files lose their sequenced music; the port plays MP3 renders from `BGM/` |
-| type 3 image | kind 1, same bytes, same tag |
-| type 0 data | kind 0, retagged |
-| type 1 compressed arena | kind 0, **decompressed** |
-| type 0 code (542 sections) | **dropped**: the overlays were recompiled into `BOF3.exe`; 44 of the 542 were all-zero BSS |
+| type 6 / 8 / 7 group ([audio](https://raulcorreia7.github.io/bof3-wiki/formats/audio/)) | one kind-2 bank, exact in 742 of 742 files |
+| type 6 / 10 / 7 group, music ([SEP](https://raulcorreia7.github.io/bof3-wiki/formats/audio/#sep-package)) | **dropped**: 38 files lose their sequenced music; the port plays MP3 renders from `BGM/` |
+| type 3 image ([graphics](https://raulcorreia7.github.io/bof3-wiki/formats/graphics/)) | kind 1, same bytes, same tag |
+| type 0 data ([area formats](https://raulcorreia7.github.io/bof3-wiki/formats/area/)) | kind 0, retagged |
+| type 1 compressed arena ([LZ77](https://raulcorreia7.github.io/bof3-wiki/formats/lz77/), [character bank](https://raulcorreia7.github.io/bof3-wiki/formats/character/)) | kind 0, **decompressed** |
+| type 0 code, 542 sections ([archive shapes](https://raulcorreia7.github.io/bof3-wiki/formats/emi/#archive-shapes)) | **dropped**: the overlays were recompiled into `BOF3.exe`; 44 of the 542 were all-zero BSS |
 
 Beyond the format, the port **changed 35 chunks**, all measured against every PlayStation disc held:
 
 - The **enemy table** in all 200 areas has its name field widened from 8 to 12 bytes (record stride `0x88` to `0x8C`, block 1,160 to 1,192 bytes). Everything outside the names is byte-equal.
-- The **message blocks** of 199 areas and the two system pools are re-encoded for the Chinese font: same 256 slots, Chinese text.
+- The **message blocks** of 199 areas and the two system pools are re-encoded for the Chinese font: the same slots, Chinese text.
 - The **world-map page** in the 16 world-map areas has 14 of 128 tiles repainted: a keyboard legend (SPACE / X / ENTER) where the PlayStation draws its buttons, and restyled gauge frames.
 - The **item-type icons** in `FIRST.DAT` moved from a 24-pixel to a 32-pixel pitch with no pixel changed.
 - Fourteen **arenas** were hand-edited after decompression: in eight `PL` files, ten of member 2's animation scripts move single sprite parts by a pixel, add parts and drop never-reached frames (352 bytes shorter); in `BPLD012`/`015`/`016` member 1's first script gains two parts; in `BPLD27A`/`BPLU27A` one four-step loop is held 8 ticks a step instead of 4. `START.DAT` ships `PL012`'s arena in place of its own.

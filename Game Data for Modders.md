@@ -1,68 +1,80 @@
-# Game data for modders
+# Game data for modders (PC port)
 
-What you would need to know to change the game's *data* rather than its code: where enemies, encounters, bosses, chapters, flags, items and the party live, how each is laid out, and which pieces are copied across many files so that a change has to be made in every copy. This page is the mechanism; it quotes no game values. Offsets are the Japanese PlayStation release's unless a column says otherwise; the PC port's differences are listed where they matter.
+What you need to know to change the game's data on the 2001 PC port: where each kind of data lives on the PC, how the PC's records differ from the PlayStation's, the PC save files, and the PC-only behaviour that a mod can meet. The record layouts themselves are documented for the US PlayStation disc on the [Breath of Fire III wiki](https://raulcorreia7.github.io/bof3-wiki/); this page links to them and gives the PC difference. It quotes no game values.
 
-## 1. Where things are
+How to read the PlayStation pages for the PC: the PC was built from the Japanese disc, so first apply the address shifts on [[EMI Files]], then the name-width rule below.
 
-| Thing | Where | Form |
+## 1. Where things are on the PC
+
+| Thing | PlayStation (see) | PC |
 |---|---|---|
-| an area's enemies, encounter rows, map, placement script, messages | `WORLDnn/AREAnnn.EMI` | data sections ([[EMI Section Types]]) |
-| an area's event logic (handlers, exits, hooks) | the same file's code section at `0x801F2C00` | MIPS code with a descriptor at its end |
-| which boss a fight is, its flags, arena and formation | `GAME.EMI` section 0, a 56-record table | data inside a code section |
-| a boss's behaviour | `BOSS/BOSSnnn.EMI`, code at `0x800C1800` | MIPS code |
-| a story chapter | `SCENARIO/SCENAnn.EMI`, code at `0x801F6C00` | MIPS code, entered through a vtable |
-| items, abilities, their names, prices and descriptions | `GAME.EMI` section 0 (tables), the system pool at `0x80014000` (descriptions) | fixed-stride records |
-| the party's starting records | `START.EMI`, eight records of `0xA4` bytes | the save's own record format |
-| which song an area or a battle plays | the boot executable, a song table (file, sub-song) indexed by the song byte | data in the boot EXE |
-| the story flags, the item-spot flags, the chapter state | RAM, inside the save block | bit arrays |
+| Item, ability, shop and level-growth tables | `GAME.EMI` section 0 ([game records](https://raulcorreia7.github.io/bof3-wiki/data/records/#gameemi-fixed-tables)) | `BOF3.exe` `.data`; [`tables.toml`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/tables.toml) gives each table's PC address and those on every disc build |
+| Event-battle records, chapter vtables, the boss tables | code sections of `GAME.EMI` and the battle engine | `BOF3.exe` `.data` |
+| New-game character templates | `START.EMI` | `BOF3.exe` (the `START` code was dropped) |
+| An area's enemies and encounter rows | `AREAnnn.EMI`, `0x800E4000` ([enemy records](https://raulcorreia7.github.io/bof3-wiki/formats/area/#0x800e4000-encounters-and-enemy-records)) | `DAT/AREAnnn.DAT`, kind-0 chunk tag `0xC2000`, 1,192 bytes |
+| Area messages | `AREAnnn.EMI`, `0x80010000` | `DAT/AREAnnn.DAT`, tag `0x0000`, Chinese text |
+| The system message pool (item descriptions) | `0x80014000` JP, `0x8001A000` US | `FIRST.DAT` and the battle files, tag `0x4000`, loaded at `0x807580` |
+| Area event logic, boss scripts, chapters | code overlays | compiled into `BOF3.exe` |
+| Music | sequenced, in `BGM*.EMI` | MP3 files in `BGM/` |
 
-Code and data are not separable by section type: the boss table and the item tables are bytes inside code sections. A data mod to those is a byte patch into an overlay image; on the PlayStation that is just the file, on the PC port the overlays were recompiled into `BOF3.exe` and the tables moved with them.
+A data mod to anything that sat inside a code section is a change to `BOF3.exe`'s data on the PC, not to a `.DAT`.
 
-## 2. Enemies
+## 2. PC addresses
 
-### 2.1 The species table, one per area
+| What | PC |
+|---|---|
+| Data arena (every kind-0 chunk lands at `0x803580 + tag`) | `0x803580` |
+| System message pool | `0x807580` |
+| Area enemy block (tag `0xC2000`) | `0x8C5580` |
+| Live save block | `0x9039E0` |
+| Character records (block `+0x90`) | `0x903A70` |
+| Scenario state, chapter byte first | `0x8034E0` |
+| Story flags | `0x904030` |
+| Condition rows | `0x903F90` |
+| Inventory (`+0x80` per category) | `0x904154` |
+| Key items | `0x904554` |
+| Skill note | `0x904574` |
+| Battle totals | `0x904AA0` |
+| Event-battle byte | `0x904AAA` |
+| Enemy battle objects | `0x93B960 + 0x128 * n` |
 
-Every `AREAnnn.EMI` has a 1,160-byte section at `0x800E4000` (PC: kind-0 chunk, tag `0xC2000`, 1,192 bytes). It is two things back to back:
+Every function and variable this project has named is in [`symbols.toml`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/symbols.toml).
 
-```
-+0x000  8 encounter rows x 9 bytes          (section 2.2)
-+0x048  8 species records x 0x88 bytes      (PC: x 0x8C, name widened 8 -> 12)
-```
+## 3. How the PC's records differ
 
-A species record, offsets from the record's start:
+**Names are wider.** Name fields are 8 bytes on the Japanese disc, 12 on the US disc and 16 on the PC. Every item and ability record is therefore 8 bytes longer on the PC than on the Japanese disc, and every field after the name moves by 8.
 
-| PSX | PC | field |
-|---|---|---|
-| `+0x00` | `+0x00` | name, 8 bytes (PC 12) in the game's single-byte text codes, zero padded; the US disc has ASCII here |
-| `+0x0A` | `+0x0E` | action-odds index: a byte in an engine table whose four 2-bit fields are the chances of attack / defend / escape / ability, one picked by `Rand & 3` |
-| `+0x0E` | `+0x12` | u16 flags |
-| `+0x10` | `+0x14` | u16 zenny |
-| `+0x12` | `+0x16` | u16 EXP |
-| `+0x14` | `+0x18` | u16 level |
-| `+0x18` | `+0x1C` | eight ability ids, one picked by `Rand & 7` when the action is "ability" |
-| `+0x20` | `+0x24` | u16 max HP |
-| `+0x22` | `+0x26` | u16 max AP |
-| `+0x24`..`+0x2A` | `+0x28`..`+0x2E` | u16 attack, defence, agility, intelligence |
-| `+0x34` | `+0x38` | four AI rows of 16 bytes (section 2.3) |
-| `+0x78`..`+0x80` | `+0x7C`..`+0x84` | nine affinity classes: fire, ice, lightning, earth, wind, holy, psionic, status, death |
-| `+0x82`, `+0x83` | `+0x86`, `+0x87` | the two size bytes the encounter placement uses to test the enemy is on screen |
-| `+0x84` | `+0x88` | **kind** byte: 0 for an ordinary enemy, else an index into the boss-script table (section 3.3) |
+**The enemy record.** In the area enemy block the name grew from 8 to 12 bytes, so a record is `0x8C` bytes instead of `0x88`, and each field after the name is 4 bytes later than on the Japanese disc. Everything outside the names is byte-equal across every build. The block is eight 9-byte encounter rows, then eight records starting at block `+0x48`.
 
-Two drop slots (an item id with its category, and a chance class) are in the record as well; the steal command reads the first slot and clears it. Their exact offsets in the file record are not pinned down in the notes yet.
+**The character record.** Still `0xA4` bytes. The name grew from 5 to 9 bytes, and every later field is 4 bytes later. See [the character record](https://raulcorreia7.github.io/bof3-wiki/data/records/#the-character-record).
 
-The affinity classes are indexes into percentage ladders, not percentages, and the three ladders differ: the five elements share one ladder (neutral at class 2, and a multi-element hit sums the classes), holy has its own (neutral at 5), and psionic / status / death share a third (neutral at 2, highest bit wins). Changing a class by one step is a different size of change in each column.
+**Battle objects.** An enemy's battle object is `0x118` bytes on the PlayStation and `0x128` on the PC (its name is 16 bytes). A party member's is `0x140` and `0x14C`. Add `0x10` to a PlayStation enemy-object offset past the name.
 
-A correction to the archival repo's reading: its `enemy_table.py` and `BATTLE_RAM.md` treat the section start as record 0, so they place the name at `+0x48`, the stats at `+0x54` and the affinities at `+0xC0`, and conclude that "the fields run past the stride". They do not. The first `0x48` bytes are the encounter rows; shift the base by `0x48` and every field sits inside its record, with the kind byte at `+0x84` where the PC-side reading has it.
+**Text.** PC text is an index into the port's Chinese font, not GBK and not the PlayStation encoding: a byte `b` from `0x21` to `0x7F` is glyph `b - 0x26`, and a pair `b0 b1` with `b0` from `0x80` is glyph `((b0 & 0x7F) << 8) + b1`. Bytes up to `0x20` are control codes; [`dialogue-localisation.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/dialogue-localisation.md) lists the PC's. For the PlayStation encoding, see [game text](https://raulcorreia7.github.io/bof3-wiki/data/text/).
 
-### 2.2 Encounter rows
+## 4. PC save files
 
-Eight rows of 9 bytes at the section start: bytes 0..7 are the species slot (0..7) in each of the eight battle positions, `0xFF` for none; byte 8 is the row's weight. A random encounter rolls `(Rand & 0xF) + 1` against the running sum of the weights, so the eight weights are meant to total 16. Positions 0..2 always appear if their slot is set; positions 3..7 appear with chances 10, 8, 6, 4 and 2 in 16. The placement then tries to fit the party and every enemy on screen in the field, and drops enemies that do not fit.
+| | PC |
+|---|---|
+| Files | `BISLPS0X.DAT` in the game folder, `X` one hex digit: 16 slots, `0` to `F` |
+| Size | `0x12B0` bytes: the PlayStation's `0x10B0`-byte game block from offset 0, zero padded. No memory-card header and no icons |
+| Checksum | the PlayStation's: a u16 byte sum at block `+0x70`, with the word itself excluded. There is no `+0x200` card frame on the PC, so the checksum is at file `+0x70` |
+| Summary | `0x1C` bytes at file `0xCA0`, read for the slot list |
+| F12 | the original port's quicksave: it writes slot 0 at once, anywhere, also in a battle. The save holds the field position, so a load after a battle save puts the party in the field, out of the fight |
 
-The same rows are the **formations** a boss record points at (section 3.1), so an event battle's line-up is one of the area's eight rows too.
+The original port does not show a save to a new slot in the save menu until the game restarts. The data is safe. This project repairs the display. Names do not convert between the PC and the PlayStation, because the name fields differ in width and encoding. For the PlayStation side, see [memory card save](https://raulcorreia7.github.io/bof3-wiki/formats/save/) and [saving and loading](https://raulcorreia7.github.io/bof3-wiki/systems/saving/).
 
-### 2.3 The AI rows
+## 5. PC-only behaviour a mod can meet
 
-Each species has four rows of 16 bytes:
+**State the PlayStation resets by reloading.** On the PlayStation the battle objects live inside the battle overlay, which is read from the disc again on every battle. The PC keeps them in static memory. Anything the PlayStation clears only by reloading stays set on the PC. The known case is the enemy AI rows' "fired" bit (object `+0xE1` on the PlayStation, `+0xF1` on the PC): the PC never cleared it, so an AI row that fired in one fight did not fire in a later fight in the same slot. The Volt that pays extra EXP when hit by lightning is the example. This project repairs it ([DIV-0082](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/DIVERGENCE.md)).
+
+**No bounds checks on data.** See [[Modding the PC Port]].
+
+## 6. Findings not yet on the PlayStation wiki
+
+These were measured in this project and its archival sibling. They hold on the PlayStation and the PC alike unless a line says otherwise.
+
+**Enemy AI rows.** Each enemy record has four 16-byte rows:
 
 ```
 +0   condition code
@@ -71,121 +83,39 @@ Each species has four rows of 16 bytes:
 +3   value (a factor in tenths; the level case uses its square)
 +4   action-odds index to switch to
 +6   u16 message id shown when the row fires
-+8   eight ability ids replacing the record's list
++8   eight ability ids that replace the record's list
 ```
 
-Conditions come in two families: tested before the enemy's turn (HP below a quarter or a half, AP low, one enemy left, the turn counter even or odd or a multiple of three, a party member's level far above, every other row fired) and tested after a hit (hit by an element, hit by an ability or an attack, HP at or below the damage just taken). Rows apply in order 0..3, each overwriting the odds and ability list, so a later row wins. A row fires once, marked by a per-row done bit on the battle object, except the "every time" element conditions (`0x21..0x24`). Condition `0x63` is an unused row. This is the five-section scheme the fan Enemy Database describes, and the two agree on every enemy compared.
+Conditions come in two families: tested before the enemy's turn (HP below a quarter or a half, AP low, one enemy left, the turn counter even, odd or a multiple of three, a party member's level far above, every other row fired) and tested after a hit (hit by an element, hit by an ability or an attack, HP at or below the damage just taken). Rows apply in order 0..3, each overwriting the odds and the ability list, so a later row wins. A row fires once, except the "every time" element conditions (`0x21..0x24`). Condition `0x63` is an unused row. The rows sit at record `+0x34` on the PlayStation and `+0x38` on the PC. Decoder: [`tools/enemy_ai.py`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/tools/enemy_ai.py).
 
-The Volt is the worked example: one row is "hit by lightning, scale EXP by a factor, show a message". On the PlayStation the done bits start clear every fight because the battle objects live inside the battle overlay image, reloaded from disc on every battle entry. The PC port keeps those objects in static memory and never cleared the bit, so a Volt in a slot that had fired in an earlier fight paid nothing; this project repairs that (DIV-0082). Anything else the PlayStation resets by reload is a candidate for the same class of bug.
+**The kind byte.** Record `+0x84` (PC `+0x88`) is 0 for an ordinary enemy, otherwise an index into a 63-entry table of per-frame enemy scripts. A kind is an identity tied to its own file's art, sounds and tables: an ordinary enemy given a boss kind runs that kind's script.
 
-### 2.4 Replication: the same enemy in many areas
+**Affinities are ladder indexes.** The nine affinity classes are indexes into percentage ladders, and there are three ladders. The five elements share one (neutral at class 2; a multi-element hit sums the classes), holy has its own (neutral at 5), and psionic, status and death share a third (neutral at 2; the highest bit wins). One step is a different size of change in each column.
 
-The species table is per area, and most species appear in several areas. Over the 200 areas there are 448 filled slots but only 175 distinct records; a Goblin is the same bytes in every area that has one, and a change to a species has to be made in every area file that carries it. The names sidecar in the archival repo (`names/enemies.toml`, from `tools/enemy_table.py species`) lists where each species appears.
+**Enemies are copied, not shared.** The enemy block is per area. Over the 200 areas there are 448 filled slots but only 175 distinct records, so a change to one enemy must be made in every area that carries it. The slot is also an identity: it selects the enemy's sounds in `ENEMYnnn.EMI` (the eight-slot sound set for `AREAnnn`, keyed by the area number) and the row of its AI.
 
-Sound follows the same shape: `BENEMY/ENEMYnnn.EMI` is the bank-6 sound set for `AREAnnn`'s eight slots, one program per slot, and the eight-slot set is one of 58 distinct groups. The slot index is the creature cue (`0x600 + 2 * slot + tone`), so a species moved to another slot changes which sounds it makes unless the sound file moves with it. The battle also reads the slot as the row of the species' AI, so slots are an identity, not just a position.
-
-## 3. Bosses and event battles
-
-### 3.1 One byte, three tables
-
-A fight is a boss fight when the boss id byte is non-zero (RAM `0x801462E6`; PC `0x904AAA`). Everything else is table-driven from it:
+**Event battles.** A fight is an event battle when the event-battle byte is not zero. Its 4-byte record, one of 56:
 
 ```
-rec      = Boss_EncounterTable[id]      56 records of 4 bytes, in GAME.EMI section 0 (PC: EventBattle_Records in .data)
-  +0  battle flags            copied to the battle's flag byte
-  +1  arena / camera id
-  +2  formation index         a row of the CURRENT AREA's encounter rows (section 2.2)
-  +3  file row
-file     = Boss_FileTable[row]           41 entries: row 0 is BATTLE.EMI, rows 1..40 the BOSS files
-entry    = Boss_EntryTable[id]           56 entries inside the battle engine, each a pc in the boss file's code
++0  battle flags, copied to the battle's flag byte (bit 6 keeps the field music)
++1  the party's formation (where the members stand)
++2  an encounter row of the CURRENT AREA: which of the area's enemies appear
++3  an index into a table of (battle file, music track) pairs
 ```
 
-So a boss record does not say which enemies appear: the formation row of the area the fight starts in does, and the eight species are the area's. A boss must be dialled from the area whose table holds it. The boss id is set by one setter (`Battle_StartBoss`) with 49 callers, all in the scenario chapters with a constant id; ids 39..48 come from one dynamic call in chapter 15. For a random encounter the file is `BATTLE.EMI` in chapters below 8 and `BATTLE2.EMI` from chapter 8 on.
+So a boss fight's enemies are not in its record or in its boss file: they come from the area the fight starts in, and a boss must be started from the area whose table holds it. The byte is set by one function, and only the scenario chapters call it.
 
-### 3.2 A boss file is a whole battle
+**Searchable spots.** 517 records across the 200 areas (395 of them already empty spots), reached from a constant table, 8 bytes each: x cell, y cell, a flags byte (bit `0x80` runs along y), run length (0 disables the record), the bit in the item-spot flags (`0xFF`: no flag, so repeatable), the item id (or zenny divided by 40 when the category is `0xFF`), the inventory category, and a zero byte.
 
-`BOSSnnn.EMI` carries a copy of the battle engine and the battle game mode, the system message pool, its own pages and sounds, and the boss code at `0x800C1800`. The entry table lives in the engine image and is the same in all 40 copies, which is why the boss images can be linked against fixed addresses. The enemy sound file for the area is skipped when a boss id is set; the boss file brings its own bank 6.
+**Steal.** The steal roll is in the Pilfer and Steal effect overlays, not the battle engine. It takes the enemy's first drop row and clears it. See [`STEAL.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/STEAL.md).
 
-### 3.3 Kinds: the per-enemy scripts
+**Consumable flag bits**, from the code that reads them (`Item_CanUse`): bit 0 usable in the field, 1 usable in battle, 2 no hit animation, 3 cannot be sold, 4 targets a group, 5 targets another, 6 the player chooses, 7 targets all.
 
-The species record's kind byte (section 2.1) selects an entry in a 63-entry table of per-frame enemy scripts. Kind 0 is the generic enemy. A non-zero kind's script runs every frame of the fight for that enemy, driving its entrance, its action choice and its death through its own state tables, and may hang hooks on the enemy object (a hook pointer and two table pointers). A boss *set-up* (the entry-table routine) runs once at the fight's start and installs three hooks the battle flow calls: per frame, at the transition, and from the action phases. The set-up re-points the hooks as the fight progresses, so a boss's whole script is a handful of functions plus its tables.
+## 7. Not where you might look, on the PC
 
-Two things follow for a mod. A kind is an identity across files: the Nue is one kind in one area and a different kind in another, with different scripts. And an ordinary enemy given a boss kind byte will run that kind's script, which assumes its own file's art, sounds and tables are loaded.
+- **The tables are in the executable.** Items, abilities, shops, level growth, the event battles, the chapter tables and the new-game templates were all inside code sections, and the port compiled them into `BOF3.exe`. A `.DAT` edit does not reach them.
+- **Enemy stats are in the area file**, and `ENEMYnnn` holds only sound.
+- **Boss line-ups are the current area's encounter rows.**
+- **Music is MP3 in `BGM/`.** A song byte selects a track; a file name with an `N` suffix plays once instead of looping.
 
-## 4. Chapters and the scenario state
-
-The story is a linear chain of 20 chapter overlays. The chapter number is one signed byte (RAM `0x8014686C`; PC `0x8034E0`), and the file is `SCENA<nn>.EMI` with id `chapter + 0x295`.
-
-A loaded chapter is entered through a record in `GAME.EMI`: a 5-slot vtable inside the chapter's image, called in fixed roles:
-
-| slot | called |
-|---|---|
-| 0 | every field frame |
-| 1 | on an object trigger |
-| 2 | the step hook (a cell entered) |
-| 3 | the arrive hook (an area entered) |
-| 4 | optional |
-
-Two further tables per chapter give the pcs the chapter's own code calls through. Chapters 17..19 are stubs on the disc; 17 is the staff roll and forces the number back to 15 when it ends.
-
-Progress is driven by the running chapter itself: a chapter calls `Scenario_RequestAdvance`, which sets bit `0x80` of the byte after the chapter number, and the field loop then sets the chapter to `n + 1` (or `n + 2` when that would be 16, which is reserved for the attract demo and entered by game mode, never by the chain). Setting a chapter zeroes a 16-byte **scenario state block** at the chapter byte, zeroes that chapter's 8-byte progress record (at `0x80144E84 + n * 8`) and zeroes the chapter's own row of condition flags (section 5), then loads the file and calls slot 0 of the vtable.
-
-The 16-byte block is saved and restored whole; it is the first 16 bytes of the save's game block. A new game starts at chapter 0. A save edited to another chapter with the rest of the block zero starts that chapter from its own start routine, which places the party itself; chapter 17 (the ending's opening) has been reached this way.
-
-No script opcode selects a chapter and no chapter is reached from an area's script: the chain, the new-game start, the demo and a load from a save are the only four entries.
-
-## 5. Flags and conditions
-
-Three bit arrays, all inside the save block, all driven by four eight-instruction helpers in the boot executable (`Flag_Set`, `Flag_Clear`, `Flag_Test`, `Flag_Toggle`, each taking a base and a bit index):
-
-| array | PSX | PC | used for |
-|---|---|---|---|
-| story flags | `0x80144F24` | `0x904030` | the game's progress bits; the event scripts, the effects and the chapters test and set them |
-| item-spot flags | `0x80145000` | | one bit per searchable spot that has been emptied |
-| condition rows | `Cond_Flags`, 32 rows 8 bytes apart | `0x903F90` | the event script's `if` and `switch` conditions, banked |
-
-The story flags are the row at `Cond_Flags + 0xA0`. The event script's condition byte `c` names a bit in row `kind & 0x1F` of the condition rows (kinds `0x20..0x3F` are the same bits negated, and `0xFA..0xFF` compare six globals instead, the chapter byte among them). A script can switch the row with `F9 b` and switch back to the chapter's own row with `FA`, which is how one area script serves every chapter: each chapter has a row of its own, and setting a chapter zeroes it.
-
-The event script itself is the byte stream at an area descriptor's `+0x00`, run on every area entry. It places the area's objects (who stands where, facing which way, with which animation bank, speed and movement script) under `F0 c x ... [FD ...] FE` (if / else), `F1` (if not) and `F4 c { F6 x ... F8 | F7 ... F8 } F5` (switch), ending at `FF`; an op below `F0` is one of fifteen placement handlers by its high nibble. All 200 areas' scripts decode, and they are byte-identical between the PlayStation and the PC.
-
-## 6. Areas: descriptor, exits, search spots
-
-The area's code section ends in a 0x44-byte **descriptor**, reached from a 200-entry table in the engine. Its fields that matter for data:
-
-| offset | what |
-|---|---|
-| `+0x00` | the placement script (section 5) |
-| `+0x20`, `+0x30` | the **exit links**: 12-byte records, `+0x30` the index of the last. A link is a run of cells from (`+0`, `+1`), `+9` long, along z when `+8` is set else along x; `+2` the destination area, `+4`/`+6` the arrival cell, `+0xA` flags. `+2` = `0xFFFF` means a conditional exit: `+4` indexes lists of 10-byte alternatives (`+0x24` the lists, `+0x28` their counts), the first whose flag test holds wins |
-| `+0x34`, `+0x3C` | the choice handlers and the handler array, pcs into the area's own code |
-| `+0x40` | the init routine, called once after load (may be 0) |
-
-**Searchable spots** are a per-area array of 8-byte records reached from a constant table in the boot executable, so the whole world's placements are readable without running the game: x cell, y cell, a flags byte (bit `0x80` runs along y), run length (0 disables the record), the bit index in the item-spot array (`0xFF` means no flag, so repeatable), the item id (or zenny divided by 40 when the category is `0xFF`; bit `0x80` means the spot is empty), the inventory category, and a zero byte. Categories 0..3 are consumable, weapon, armour, accessory; key items are a separate list and no spot gives one. 517 records across the 200 areas, 395 of them empty spots.
-
-## 7. Items, abilities and the party
-
-The non-dialogue tables are fixed-stride records in code sections; the record index is the id a save or an enemy record holds:
-
-| table | where | record |
-|---|---|---|
-| consumables | `GAME.EMI` section 0 | 14 bytes: name 8, u16 flags, u16 description id, u16 price |
-| key items | same | 12 bytes: name 8, u16 description id, u16 |
-| weapons | same | 20 bytes: name 8, three u16, u16 power, u16 description id, u16 price |
-| armour / shield / helm | same | 18 bytes: name 8, two u16, u16 power, u16 description id, u16 price |
-| accessories | same | 16 bytes: name 8, u16, u16 effect, u16 description id, u16 price |
-| abilities | same | 16 bytes: eight parameter bytes (byte 1's low two bits are the type: healing, support, attack magic, skill), name 8 |
-| new-game templates | `START.EMI` | eight character records of `0xA4` bytes, the save's own format |
-
-The description id is a message number in the system pool's second sub-table. An ability's type decides which of a character's four ten-slot learned lists it goes into. A spell's effect is a separate overlay (`MAGIC*.EMI`), chosen by an ability-to-file table; the steal roll, for instance, is inside the Pilfer and Steal overlays, not in the battle engine.
-
-The **character record** (`0xA4` bytes, eight of them at save block `+0x90`) holds the name, character id, level, EXP, persistent status bits, HP and AP, six equipment slots, the effective stat block, the nine affinity classes, evade and hit percentages, the six base stats, the four learned-ability lists, and six signed growth modifiers added to the table growth at each level. Equipped items are removed from the inventory, not flagged. The PC port widened the name field from 5 to 9 bytes and shifted every later field by 4 inside the same stride; its save file is the PlayStation's `0x10B0`-byte game block from offset 0, zero padded to `0x12B0`, same checksum (a u16 byte sum at block `+0x70`, the word itself excluded).
-
-## 8. Things that are not where you might look
-
-- **Enemy stats are not in the boot executable or the battle engine.** They are in the area file, and `ENEMYnnn.EMI` holds sound only.
-- **Boss line-ups are not in the boss file.** They are the current area's encounter rows.
-- **The chapter is not chosen by any script.** Only the chain, the new game, the demo and a load set it.
-- **Names for things with ids are not in the message blocks.** They are in the fixed-stride tables; the message blocks hold dialogue and the system pool holds descriptions.
-- **Music is not in the area file.** A song byte selects a (file, sub-song) pair from a table in the boot executable.
-- **On the PC port the overlays are compiled into the executable**, so every table that sits inside a code section (bosses, items, abilities, the chapter vtables) lives in `BOF3.exe`'s data, at PC addresses; only the data sections still come from `DAT/`.
-
-Sources: [`LOADER_RECORDS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/LOADER_RECORDS.md) and its `loader_records/` reports, [`BATTLE_RAM.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/BATTLE_RAM.md), [`WORLD_ITEMS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/WORLD_ITEMS.md), [`TEXT_TABLES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/TEXT_TABLES.md), [`STEAL.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/STEAL.md); [`enemy_ai_data.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/enemy_ai_data.md), [`trigger-mode-enemies.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/trigger-mode-enemies.md), [`field_hidden.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/field_hidden.md), [`takeover-queue-bosses.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/takeover-queue-bosses.md), [`scenario-roots.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/scenario-roots.md), [`event-script.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/event-script.md), [`area-entry.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/area-entry.md), [`save-interchange.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/save-interchange.md).
+Sources: [`tables.toml`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/tables.toml), [`save-files.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/save-files.md), [`save-interchange.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/save-interchange.md), [`enemy_ai_data.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/enemy_ai_data.md), [`battle_flow.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/battle_flow.md), [`dialogue-localisation.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/dialogue-localisation.md), [`DAT_CONTAINER.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/DAT_CONTAINER.md); in the archival repo [`WORLD_ITEMS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/WORLD_ITEMS.md), [`TEXT_TABLES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/TEXT_TABLES.md), [`STEAL.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/STEAL.md).

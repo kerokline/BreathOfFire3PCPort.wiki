@@ -1,7 +1,6 @@
 * [[Home]]
+* [BoF3 wiki (PlayStation)](https://raulcorreia7.github.io/bof3-wiki/)
 * [[EMI Files]]
-  * [[EMI Container Format]]
-  * [[EMI Section Types]]
-  * [[EMI Files by Family]]
   * [[DAT Files (PC port)]]
   * [[Game Data for Modders]]
+  * [[Modding the PC Port]]

@@ -1,32 +1,59 @@
-# EMI files
+# EMI files and the PC port
 
-Almost everything in Breath of Fire III that is not the boot executable lives in `.EMI` files. There are 880 of them on the Japanese PlayStation disc (SLPS-00990), under `BIN/`, and they hold the game's code overlays, its maps, scripts, sprites, textures, sound banks and music. The 2001 Chinese PC port repackaged 742 of them as `DAT/*.DAT`; the PSP release carries the same data in its own containers.
+Almost everything in Breath of Fire III that is not the boot executable lives in `.EMI` files under `BIN/` on the PlayStation disc: code overlays, maps, scripts, sprites, textures, sound banks and music. The 2001 Chinese PC port repackaged 742 of the Japanese disc's 880 EMIs as `DAT/*.DAT`. The PSP release carries the same data in its own containers.
 
-An `.EMI` is a **container of sections**. Each section is a flat block of bytes with a 16-byte table-of-contents entry that says how big it is, what type it is, and (for most types) **which RAM address it is to be copied to**. That last field is the whole design: the PlayStation has 2 MB of RAM, the game is far larger, and so the engine streams one area, one battle, one character set at a time by reading an EMI and copying each section to the address its entry names. There is no relocation; every pointer inside a section was baked for that one address.
+**For the EMI format itself, read the [Breath of Fire III wiki](https://raulcorreia7.github.io/bof3-wiki/).** It documents the US disc in depth:
 
-This set of pages explains how the containers are laid out and what each kind of section holds. It is deliberately **not** about tooling: nothing here says how to render a sprite or rebuild a file.
-
-## Pages
-
-| Page | What it covers |
+| Subject | Page |
 |---|---|
-| [[EMI Container Format]] | The 16-byte header, the TOC entries, the 2 KB padding rule, the preview check, and the type-1 compression. |
-| [[EMI Section Types]] | What each type id means: overlay code, data blocks, images in VRAM, the three-part sound banks, sequenced music. |
-| [[EMI Files by Family]] | Directory by directory: what an `AREA`, `BOSS`, `PL`, `BPLD`, `MAGIC`, `BGM`, `SCENA` or `ETC` file contains, as a signature of its sections. |
-| [[DAT Files (PC port)]] | The PC port's container: the chunk format, how it maps onto the EMI, what the port dropped, decoded or changed, and the unrelated `SND/` and `BGM/` directories. |
-| [[Game Data for Modders]] | Enemies and their replication across areas, encounter rows, boss and event-battle tables, the chapter chain and its state, the flag arrays, area exits and search spots, item and character records. |
+| The container: header, TOC entries, padding, entry types, load argument, slot ids, loader chain, archive shapes | [EMI container](https://raulcorreia7.github.io/bof3-wiki/formats/emi/) |
+| Type-1 compression, decoding and writing | [Type-1 LZ77 payload](https://raulcorreia7.github.io/bof3-wiki/formats/lz77/) |
+| Area data: message bank, cell grid, script bank, scene table, enemy records, palette arena, map bundle | [Area formats](https://raulcorreia7.github.io/bof3-wiki/formats/area/) |
+| Images, VRAM rectangles, palettes | [Graphics formats](https://raulcorreia7.github.io/bof3-wiki/formats/graphics/) |
+| Party sprite banks | [Character bank](https://raulcorreia7.github.io/bof3-wiki/formats/character/) |
+| Sound banks, cue records, sequences, XA | [Audio formats](https://raulcorreia7.github.io/bof3-wiki/formats/audio/) |
+| Directories, file families, the disc file table | [Disc and files](https://raulcorreia7.github.io/bof3-wiki/formats/disc/), [Executables](https://raulcorreia7.github.io/bof3-wiki/formats/exe/) |
+| Rebuilding an EMI, sector sealing, conversion | [Converting game data](https://raulcorreia7.github.io/bof3-wiki/formats/conversion/) |
 
-## The one-paragraph version
+This page gives only what a reader of that wiki needs to apply it to the PC port: the address differences between the discs, and what the port did to each kind of section. The PC container is on [[DAT Files (PC port)]].
 
-The game's RAM map is fixed. The boot executable (`SLPS_009.90`) occupies about 268 KB of real code and leaves most of its 1.4 MB text segment as zero fill. Those zero-filled regions are **overlay bands**, and an EMI's type-0 sections land in them: the field engine from `GAME.EMI` is practically permanent; a swap slot at `0x801D0C00` holds whichever of shop, status, battle or title is running; each area, boss, scenario chapter, spell effect and party-character set has a band of its own. Below the executable, low RAM (`0x80010000`..`0x80035800` or so) receives the per-area *data*: the script and message block, the enemy table, the map, the palettes, the sprite frames, and the big "arena" of animated sprites for the current party. Images do not go to RAM at all: their TOC field is a packed VRAM rectangle, and the section is uploaded straight to the GPU. Sound comes as a three-section group that the Psy-Q sound library (libsnd/libspu) installs into a numbered bank. Music is a fourth section type, a Sony SEP sequence played against that bank.
+## Japanese and US addresses
 
-## Where this comes from
+That wiki gives US addresses (SLUS-00422). The PC port was built from the Japanese disc (SLPS-00990), and the Japanese build puts many things at other addresses. Many differences are one of a few constant shifts. Tables inside code sections move by other amounts; [`tables.toml`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/tables.toml) gives each table's address on every build.
 
-Everything here was measured on the discs and the PC install, mostly in two repositories that keep the long-form evidence:
+| Region of memory | Japanese address = US address ... | Example (JP / US) |
+|---|---|---|
+| Low-RAM area data (cell grid, palette arena, party sprite arena) | `- 0x8000` | sprite arena `0x80033800` / `0x8003B800`; palette `0x8002D800` / `0x80035800` |
+| The system message pool | `- 0x6000` | `0x80014000` / `0x8001A000` |
+| The boot executable's start (it is 0x3000 bytes larger and ends at the same address) | `- 0x3000` | `0x80093800` / `0x80096800` |
+| The save block and the variables beside it | `- 4` | save block `0x801448D4` / `0x801448D8` |
+| `0x800D3800` and above (script bank, scene table, enemy block, map bundle) | the same | |
 
-- [BreathOfFire3Recomp](https://github.com/kerokline/BreathOfFire3Recomp) (the archival PlayStation project): [`docs/EMI_TYPES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/EMI_TYPES.md), [`docs/OVERLAY_EXTRACTION.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/OVERLAY_EXTRACTION.md), [`docs/OVERLAY_HEADERS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/OVERLAY_HEADERS.md), [`docs/LOADER_RECORDS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/LOADER_RECORDS.md), [`docs/SOUND_CUES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/SOUND_CUES.md), [`docs/TEXT_ENGINE.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/TEXT_ENGINE.md), [`docs/TEXT_TABLES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/TEXT_TABLES.md), [`docs/regional-builds.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/regional-builds.md).
-- [BreathOfFire3PCPort](https://github.com/kerokline/BreathOfFire3PCPort) (this project): [`docs/DAT_CONTAINER.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/DAT_CONTAINER.md), [`docs/type1-compression.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/type1-compression.md), [`docs/arena-edits.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/arena-edits.md), [`docs/sound-import.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/sound-import.md), [`docs/disc-data-inventory.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/disc-data-inventory.md), [`docs/asset-loading-path.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/asset-loading-path.md).
+Text is the other difference. The Japanese name fields are 8 bytes, the US ones 12, and the PC ones 16, so every record that holds a name has a longer stride on the US disc and a longer one again on the PC ([[Game Data for Modders]]).
 
-The container layout was first written up by the community in the [BoF3 Data Doc](https://glitcheddragon-dev.github.io/BoF3-Data-Doc/DataStructures/1_TheEmiFiles.html); the pages here confirm it, extend it to the two section types it does not name, and correct one thing it reads too literally (the destination field is not always an address).
+## What the PC port did to each kind of section
 
-Conventions: numbers are hexadecimal when prefixed `0x`; "u32" is a little-endian unsigned 32-bit integer; "JP", "US", "EU" name the PlayStation releases. No bytes of the game appear on these pages, only structure, offsets and counts.
+| EMI section | On the PC |
+|---|---|
+| Type 0, data | A kind-0 chunk, copied into one data arena by offset (a "tag"), not by address. The pointers inside the data stay PlayStation addresses and are translated at run time. |
+| Type 0, code (542 sections) | **Dropped.** The overlays were recompiled into `BOF3.exe`. Every table that sits inside a code section (items, abilities, event battles, chapter vtables, the `GAME.EMI` tables) is now in the executable's data. |
+| Type 1, compressed sprite arena | A kind-0 chunk, **already decompressed**. The PC never runs the LZ77 decoder. Decoding the 65 disc streams and comparing them with the PC's and the PSP's decompressed copies gives byte identity in 64 of 65. The 65th, `BPLD27A`, was edited differently by each port. |
+| Type 3, image | A kind-1 chunk, same bytes, same destination word. 47 images differ from the Japanese disc, each a repaint of whole tiles. |
+| Types 6 / 8 / 7, sound bank | One kind-2 chunk with the samples decoded to WAV. |
+| Types 6 / 10 / 7, sequenced music | **Dropped.** The port plays MP3 renders from `BGM/`. |
+| The `0x80117000` sections (9 areas) | **Dropped** with the code. Eight look like data; editing them on the PC has no effect. |
+
+By family, the Japanese EMIs with no `.DAT` are the 81 `BGM*` music files, 19 `SCENA` chapters, 18 `PLP` character modules, 10 `MAGIC` effect modules, 5 `SCE*` files and a few singletons: all of them code or music.
+
+## What we know that the PlayStation wiki marks open
+
+These findings come from this project's work and are offered upstream:
+
+- **The sprite bank's inner format.** A party member's bank is four `u32` offsets: the image table, the palette, the animation scripts and the 3-byte frame entries. A script is a frame count and a step count, then `steps` x (hold ticks, frame) or a jump (`>= 0x80`), then the frames. A frame is a count byte and that many 5-byte sprite parts. This is read from the code that walks it (`Sprite_SetFrameQueueUpload`). See [`arena-edits.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/arena-edits.md).
+- **The single-bank `BPLCHAR` files.** `DRG*`, `RYU*`, `REI*`, `RT*`, `PAPY*` and `CRYU*` carry one bank at one party slot's address, each slot one address.
+
+## Sources
+
+Measured on the discs and the PC install: [BreathOfFire3Recomp](https://github.com/kerokline/BreathOfFire3Recomp) (the archival PlayStation project; [`EMI_TYPES.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/EMI_TYPES.md), [`OVERLAY_HEADERS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/OVERLAY_HEADERS.md), [`LOADER_RECORDS.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/LOADER_RECORDS.md), [`regional-builds.md`](https://github.com/kerokline/BreathOfFire3Recomp/blob/main/docs/regional-builds.md)) and [BreathOfFire3PCPort](https://github.com/kerokline/BreathOfFire3PCPort) ([`DAT_CONTAINER.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/DAT_CONTAINER.md), [`type1-compression.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/type1-compression.md), [`disc-data-inventory.md`](https://github.com/kerokline/BreathOfFire3PCPort/blob/main/docs/disc-data-inventory.md)). The community [BoF3 Data Doc](https://glitcheddragon-dev.github.io/BoF3-Data-Doc/DataStructures/1_TheEmiFiles.html) first wrote up the container.
+
+Conventions: numbers are hexadecimal when prefixed `0x`; "JP" and "US" name the PlayStation releases. No bytes of the game appear on these pages, only structure, offsets and counts.
